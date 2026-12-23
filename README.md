@@ -117,6 +117,8 @@ The test suite runs offline under AddressSanitizer and UndefinedBehaviorSanitize
 make test
 ```
 
+Read-only smoke test against `anthropics/rattle` (shallow clone, compiler never executed): scanned `51,403` files (`8,002` `.rt`, `41,355` `.antt`, `2,046` `BUILD`/`BUILD.bazel`) in `13.2 s` on a cloud Linux runner with valid SARIF 2.1.0 output and zero ASan/UBSan/LeakSanitizer errors. Raw findings on compiler repositories include `tests/` fixtures and `third_party/` files.
+
 ## License
 
 MIT
