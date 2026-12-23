@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run ASan/UBSan tests
+        run: make test
+
+      - name: Verify CLI outputs and exit codes
+        run: |
+          set -euo pipefail
+          test "$(./rattlegate --version)" = "rattlegate 0.1.0"
+          ./rattlegate explain all | grep -q "RT001"
+          ./rattlegate explain RT001 | grep -q "WILDCARD_CONST_PATTERN"
+          if ./rattlegate scan . --format bogus 2>/dev/null; then
+            echo "Expected failure on unknown format"
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '#![total]\npub fn add(a: u32) -> u32\n  ensures { result \xe2\x89\xa5 a }\n{ a }\n' > "$tmp/ok.rt"
+          ./rattlegate scan "$tmp" --format manifest | python3 -m json.tool > /dev/null
+          ./rattlegate scan "$tmp" --format sarif | python3 -m json.tool > /dev/null
+          ./rattlegate scan "$tmp" --format json | python3 -m json.tool > /dev/null
+          ./rattlegate scan "$tmp" --hook
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"rattlegate_explain_rule","arguments":{"rule_id":"RT001"}}}\n' \
+            | ./rattlegate mcp | python3 -c "import json, sys; lines = [json.loads(l) for l in sys.stdin if l.strip()]; assert len(lines) == 3 and all('result' in l for l in lines)"
+
+      - name: Verify diff and antt project emission
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '#![total]\npub fn f(a: u32) -> u32\n  ensures { result \xe2\x89\xa5 a }\n{ a }\n' > "$tmp/old.rt"
+          printf '#![total]\npub fn f(a: u32) -> u32\n  ensures { result \xe2\x89\xa5 0 }\n{ 0 }\n' > "$tmp/new.rt"
+          set +e
+          ./rattlegate diff "$tmp/old.rt" "$tmp/new.rt" --emit-antt-project "$tmp/out" --hook
+          rc=$?
+          set -e
+          test "$rc" -eq 2
+          python3 -m json.tool "$tmp/out/antt-project.json" > /dev/null
+          grep -q "refine_f_post" "$tmp/out/Lib.antt"
+
+  action-smoke:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare clean temp repo
+        run: |
+          mkdir -p /tmp/rg-action-smoke
+          printf '#![total]\npub fn ok(x: u32) -> u32 { x }\n' > /tmp/rg-action-smoke/ok.rt
+
+      - name: Run composite GitHub Action
+        uses: ./
+        with:
+          path: /tmp/rg-action-smoke
+          sarif-file: /tmp/rg-action-smoke/out.sarif
+
+      - name: Validate SARIF output
+        run: python3 -m json.tool /tmp/rg-action-smoke/out.sarif > /dev/null

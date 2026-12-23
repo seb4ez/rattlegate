@@ -1,0 +1,31 @@
+name: "RattleGate"
+description: "Zero-dependency C11 contract-weakening, TCB, and refinement-diff gate for Anthropic Rattle repos."
+inputs:
+  path:
+    description: "Directory or file to scan"
+    required: false
+    default: "."
+  sarif-file:
+    description: "Output SARIF 2.1.0 path"
+    required: false
+    default: "rattlegate.sarif"
+runs:
+  using: "composite"
+  steps:
+    - name: Build RattleGate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: make -C "$ACTION_PATH" rattlegate
+    - name: Run RattleGate scan
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        set +e
+        "$ACTION_PATH/rattlegate" scan "$INPUT_PATH" --format sarif > "$INPUT_SARIF"
+        rc=$?
+        "$ACTION_PATH/rattlegate" scan "$INPUT_PATH"
+        exit $rc

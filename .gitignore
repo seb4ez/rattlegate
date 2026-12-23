@@ -1,0 +1,9 @@
+rattlegate
+rattlegate.exe
+test_asan
+test_asan.exe
+*.o
+*.sarif
+*.dSYM/
+.DS_Store
+Thumbs.db
